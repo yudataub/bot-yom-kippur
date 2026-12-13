@@ -255,6 +255,38 @@ async function callServer(onText) {
   return {content: blocks.filter(Boolean), stop_reason: stop};
 }
 
+// 13.12.2026 "📋 העתקה עם הקישורים" (the user: copying took only the words, not the links, so it couldn't go to WhatsApp).
+// The clipboard gets plain text with every link as "title: address" and *bold* (WhatsApp, SMS), and HTML with live links (Word, Gmail).
+function answerPlain(box) {
+  const c = box.cloneNode(true);
+  c.querySelectorAll(".steps,.copy").forEach(x => x.remove());
+  c.querySelectorAll("a[href]").forEach(a => { const t = a.textContent.trim(), u = a.href; a.replaceWith(!t || t === u ? u : `${t}: ${u}`); });
+  c.querySelectorAll("b,strong").forEach(b => { const t = b.textContent.trim(); b.replaceWith(t ? `*${t}*` : ""); });
+  const txt = el => el.textContent.replace(/[ \t\r\n]+/g, " ").trim(), out = [];
+  for (const el of c.childNodes) {
+    if (el.nodeType !== 1) { const t = el.textContent.trim(); if (t) out.push(t); continue; }
+    if (el.tagName === "UL" || el.tagName === "OL")
+      [...el.children].forEach((li, i) => out.push((el.tagName === "OL" ? `${i + 1}. ` : "• ") + txt(li)));
+    else if (el.tagName === "H4") out.push("", `*${txt(el).replace(/^\*|\*$/g, "")}*`);
+    else if (txt(el)) out.push(txt(el));
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+async function copyAnswer(box, btn) {
+  const plain = answerPlain(box), clone = box.cloneNode(true);
+  clone.querySelectorAll(".steps,.copy").forEach(x => x.remove());
+  const html = `<div dir="rtl">${clone.innerHTML}</div>`;
+  try {
+    await navigator.clipboard.write([new ClipboardItem({"text/html": new Blob([html], {type: "text/html"}),
+                                                        "text/plain": new Blob([plain], {type: "text/plain"})})]);
+  } catch (e) {
+    try { await navigator.clipboard.writeText(plain); }
+    catch (_) { const ta = document.createElement("textarea"); ta.value = plain; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+  }
+  btn.textContent = "✓ הועתק – אפשר להדביק בוואטסאפ";
+  setTimeout(() => btn.textContent = "📋 העתקה עם הקישורים", 2500);
+}
+
 async function ask(text) {
   if (busy || !text.trim()) return;
   busy = true; $("send").disabled = true; $("intro")?.remove();
@@ -274,8 +306,8 @@ async function ask(text) {
       if (r.stop_reason !== "tool_use" || !uses.length) {
         const t = r.content.filter(b => b.type === "text").map(b => b.text).join("\n").trim();
         box.innerHTML = stepsHtml("") + md(t || "לא התקבלה תשובה. נסו לנסח אחרת.");
-        const c = document.createElement("button"); c.className = "copy"; c.textContent = "📋 העתקה";
-        c.onclick = () => navigator.clipboard.writeText(box.innerText.replace("📋 העתקה", "").trim());
+        const c = document.createElement("button"); c.className = "copy"; c.textContent = "📋 העתקה עם הקישורים";
+        c.onclick = () => copyAnswer(box, c);
         box.appendChild(c);
         done = true; break;
       }
