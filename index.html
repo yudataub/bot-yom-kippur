@@ -345,5 +345,42 @@ if (P.get("q")) ask(P.get("q"));   // the question typed in the catalog's box
 $("f").onsubmit = e => { e.preventDefault(); const t = $("q").value; $("q").value = ""; ask(t); };
 document.querySelectorAll(".chips button").forEach(b => b.onclick = () => ask(b.textContent));
 </script>
+<script>/* kt-mic 13.12.2026: "🎤" – the user asked for recording in every bot. Speech → text in the question box (he-IL), nothing is sent by itself. */
+(() => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const f = document.getElementById("f"), q = document.getElementById("q"), send = document.getElementById("send");
+  if (!SR || !f || !q || !send) return;
+  const st = document.createElement("style");
+  st.textContent = ".mic{flex:none;align-self:center;width:44px;height:44px;margin-inline:6px;border:1px solid #cfd6e0;border-radius:50%;background:#fff;font-size:20px;line-height:1;cursor:pointer;padding:0}"
+    + ".mic.on{background:#e53935;border-color:#e53935;color:#fff;animation:ktmic 1s infinite}"
+    + "@keyframes ktmic{50%{box-shadow:0 0 0 7px rgba(229,57,53,.25)}}";
+  document.head.appendChild(st);
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "mic"; b.textContent = "🎤";
+  b.title = "הקלטה: לחצו ודברו, והשאלה תיכתב בתיבה"; b.setAttribute("aria-label", "הקלטת שאלה בקול");
+  send.parentNode.insertBefore(b, send);
+  const ph = q.placeholder;
+  let rec = null;
+  const reset = () => { rec = null; b.classList.remove("on"); b.textContent = "🎤"; q.placeholder = ph; };
+  b.onclick = () => {
+    if (rec) { rec.stop(); return; }
+    const base = q.value.trim() ? q.value.trim() + " " : "";
+    rec = new SR(); rec.lang = "he-IL"; rec.interimResults = true; rec.continuous = false;
+    rec.onresult = e => {
+      let t = ""; for (const r of e.results) t += r[0].transcript;
+      q.value = base + t.trim(); q.dispatchEvent(new Event("input", {bubbles: true}));
+    };
+    rec.onerror = e => {
+      const msg = e.error === "not-allowed" || e.error === "service-not-allowed" ? "צריך לאשר לדפדפן גישה למיקרופון"
+                : e.error === "no-speech" ? "לא נשמע דיבור – לחצו שוב על 🎤" : "";
+      reset(); if (msg) q.placeholder = msg;
+    };
+    rec.onend = () => { if (rec) { reset(); q.focus(); } };
+    try { rec.start(); } catch (_) { reset(); return; }
+    b.classList.add("on"); b.textContent = "⏹"; q.placeholder = "מקשיב… דברו עכשיו";
+  };
+  f.addEventListener("submit", () => { if (rec) { const r = rec; r.onresult = null; reset(); r.abort(); } }, true);
+})();
+</script>
 </body>
 </html>
